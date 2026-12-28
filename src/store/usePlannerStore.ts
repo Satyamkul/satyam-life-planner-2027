@@ -1,14 +1,12 @@
 import { create } from 'zustand';
-import type {
-  NavModule,
-  PlannerState,
-  ToastMessage,
-} from '../types';
+import type { NavModule, PlannerState, ToastMessage } from '../types';
 import { createInitialSeedState } from '../data/seed/plannerDefaults';
 import { clearPersistedState, loadPersistedState, savePersistedState } from '../db/dexie';
 import { TODAY_ISO, uid } from '../utils/date';
 import { calculateStreaks } from '../utils/metrics';
 import { fireConfetti } from '../utils/effects';
+
+export type SyncStatus = 'local' | 'idle' | 'syncing' | 'synced' | 'offline' | 'error';
 
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -29,6 +27,10 @@ interface PlannerStore {
   quickAddOpen: boolean;
   toasts: ToastMessage[];
   lastSyncedAt: string | null;
+  syncStatus: SyncStatus;
+  autoSyncEnabled: boolean;
+  cloudUserEmail: string | null;
+  lastLocalChangeAt: string | null;
 
   hydrate: () => Promise<void>;
   setActiveModule: (mod: NavModule) => void;
@@ -37,6 +39,9 @@ interface PlannerStore {
   setCommandPaletteOpen: (open: boolean) => void;
   setQuickAddOpen: (open: boolean) => void;
   setLastSyncedAt: (iso: string | null) => void;
+  setSyncStatus: (status: SyncStatus) => void;
+  setAutoSyncEnabled: (enabled: boolean) => void;
+  setCloudUserEmail: (email: string | null) => void;
 
   /**
    * Primary immutable state updater. Persists to IndexedDB, updates timestamp,
@@ -45,12 +50,14 @@ interface PlannerStore {
   updateData: (updater: (prev: PlannerState) => PlannerState, options?: { celebrate?: boolean }) => void;
 
   /**
+   * Applies remote state pulled from Supabase without re-triggering an immediate push.
+   */
+  applyRemoteData: (remote: PlannerState, syncedAt: string) => Promise<void>;
+
+  /**
    * Delete helper that captures a snapshot before mutating and provides an Undo toast.
    */
-  mutateWithUndo: (
-    label: string,
-    updater: (prev: PlannerState) => PlannerState,
-  ) => void;
+  mutateWithUndo: (label: string, updater: (prev: PlannerState) => PlannerState) => void;
 
   replaceAllData: (next: PlannerState) => Promise<void>;
   resetToDefaults: () => Promise<void>;
@@ -88,6 +95,17 @@ function evaluateBadges(state: PlannerState): string[] {
   return Array.from(unlocked);
 }
 
+const AUTO_SYNC_KEY = 'satyam2027_auto_sync';
+
+function readAutoSyncPref(): boolean {
+  try {
+    const raw = localStorage.getItem(AUTO_SYNC_KEY);
+    return raw === null ? true : raw === 'true';
+  } catch {
+    return true;
+  }
+}
+
 export const usePlannerStore = create<PlannerStore>((set, get) => ({
   hydrated: false,
   data: createInitialSeedState(),
@@ -98,6 +116,10 @@ export const usePlannerStore = create<PlannerStore>((set, get) => ({
   quickAddOpen: false,
   toasts: [],
   lastSyncedAt: null,
+  syncStatus: 'local',
+  autoSyncEnabled: readAutoSyncPref(),
+  cloudUserEmail: null,
+  lastLocalChangeAt: null,
 
   hydrate: async () => {
     const persisted = await loadPersistedState();
@@ -116,22 +138,42 @@ export const usePlannerStore = create<PlannerStore>((set, get) => ({
   setCommandPaletteOpen: (open) => set({ commandPaletteOpen: open }),
   setQuickAddOpen: (open) => set({ quickAddOpen: open }),
   setLastSyncedAt: (iso) => set({ lastSyncedAt: iso }),
+  setSyncStatus: (status) => set({ syncStatus: status }),
+  setAutoSyncEnabled: (enabled) => {
+    try {
+      localStorage.setItem(AUTO_SYNC_KEY, String(enabled));
+    } catch {
+      // ignore storage errors
+    }
+    set({ autoSyncEnabled: enabled });
+  },
+  setCloudUserEmail: (email) => set({ cloudUserEmail: email }),
 
   updateData: (updater, options) => {
     set((store) => {
       const updated = updater(store.data);
       const nextBadges = evaluateBadges(updated);
       const earnedNew = nextBadges.length > store.data.unlockedBadges.length;
+      const nowIso = new Date().toISOString();
       const stamped: PlannerState = {
         ...updated,
         unlockedBadges: nextBadges,
-        updatedAt: new Date().toISOString(),
+        updatedAt: nowIso,
       };
       scheduleSave(stamped);
       if (options?.celebrate || earnedNew) {
         fireConfetti();
       }
-      return { data: stamped };
+      return { data: stamped, lastLocalChangeAt: nowIso };
+    });
+  },
+
+  applyRemoteData: async (remote, syncedAt) => {
+    await savePersistedState(remote);
+    set({
+      data: remote,
+      lastSyncedAt: syncedAt,
+      syncStatus: 'synced',
     });
   },
 
@@ -139,26 +181,29 @@ export const usePlannerStore = create<PlannerStore>((set, get) => ({
     const snapshot = get().data;
     get().updateData(updater);
     get().addToast(label, 'info', () => {
-      set({ data: snapshot });
-      scheduleSave(snapshot);
+      const restoredAt = new Date().toISOString();
+      const restored = { ...snapshot, updatedAt: restoredAt };
+      set({ data: restored, lastLocalChangeAt: restoredAt });
+      scheduleSave(restored);
       get().addToast('Change undone', 'success');
     });
   },
 
   replaceAllData: async (next) => {
+    const nowIso = new Date().toISOString();
     const stamped: PlannerState = {
       ...next,
-      updatedAt: new Date().toISOString(),
+      updatedAt: nowIso,
     };
     await savePersistedState(stamped);
-    set({ data: stamped });
+    set({ data: stamped, lastLocalChangeAt: nowIso });
   },
 
   resetToDefaults: async () => {
     await clearPersistedState();
     const fresh = createInitialSeedState();
     await savePersistedState(fresh);
-    set({ data: fresh });
+    set({ data: fresh, lastLocalChangeAt: fresh.updatedAt });
     get().addToast('Planner reset to default 2027 seed data', 'success');
   },
 

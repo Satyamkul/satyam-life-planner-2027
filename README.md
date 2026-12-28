@@ -22,5 +22,6 @@ npm run dev
 - `npm run preview` — Preview production build locally
 
 ## Docs
+- How to use the app daily + PC ↔ phone sync: [docs/USER_GUIDE.md](docs/USER_GUIDE.md)
 - Deployment (GitHub, Vercel, Cloudflare Pages, GitHub Pages, Supabase & Phone PWA): [docs/DEPLOY.md](docs/DEPLOY.md)
-- Supabase RLS schema: [docs/supabase-setup.sql](docs/supabase-setup.sql)
+- Supabase RLS + Realtime schema: [docs/supabase-setup.sql](docs/supabase-setup.sql)

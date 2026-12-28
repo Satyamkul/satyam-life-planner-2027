@@ -68,7 +68,9 @@ To sync PC ↔ phone automatically:
 4. Add both values to:
    - Local `.env` file (copied from `.env.example`) for dev, AND
    - Vercel / Cloudflare / GitHub Secrets for production.
-5. In the app → **Settings → Cloud Sync**, sign up/sign in with your email, then click **Push to Cloud** on PC and **Pull from Cloud** on phone!
+5. In the app → **Settings → Cloud Sync**, sign up/sign in with the **same email & password** on both PC and phone.
+   - Once signed in, **Auto-sync** is **enabled by default**: edits save locally immediately, auto-push after ~2s, auto-pull on app open/focus, and update live via **Supabase Realtime** when both devices are open!
+   - **Important for Vercel:** After adding env vars in Vercel → **Settings → Environment Variables**, trigger a **Redeploy** so the static bundle bakes in the new keys (Vite reads `VITE_*` at build time).
 
 > Never put your `service_role` key in the frontend. Only use the public `anon` key protected by Row-Level Security (`docs/supabase-setup.sql`).
 

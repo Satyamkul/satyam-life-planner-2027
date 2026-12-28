@@ -1,4 +1,4 @@
-import { createClient, type SupabaseClient, type User } from '@supabase/supabase-js';
+import { createClient, type RealtimeChannel, type SupabaseClient, type User } from '@supabase/supabase-js';
 import type { PlannerState } from '../types';
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL?.trim();
@@ -46,13 +46,16 @@ export async function signOutSupabase() {
   await client.auth.signOut();
 }
 
-export async function pushStateToCloud(state: PlannerState): Promise<{ updatedAt: string }> {
+export async function pushStateToCloud(
+  state: PlannerState,
+  userOverride?: User | null,
+): Promise<{ updatedAt: string }> {
   const client = getSupabaseClient();
   if (!client) throw new Error('Supabase is not configured.');
-  const user = await getCurrentUser();
+  const user = userOverride ?? (await getCurrentUser());
   if (!user) throw new Error('Please sign in first to sync.');
 
-  const updatedAt = new Date().toISOString();
+  const updatedAt = state.updatedAt || new Date().toISOString();
   const { error } = await client.from('user_state').upsert(
     {
       user_id: user.id,
@@ -65,10 +68,12 @@ export async function pushStateToCloud(state: PlannerState): Promise<{ updatedAt
   return { updatedAt };
 }
 
-export async function pullStateFromCloud(): Promise<{ data: PlannerState; updatedAt: string } | null> {
+export async function pullStateFromCloud(
+  userOverride?: User | null,
+): Promise<{ data: PlannerState; updatedAt: string } | null> {
   const client = getSupabaseClient();
   if (!client) throw new Error('Supabase is not configured.');
-  const user = await getCurrentUser();
+  const user = userOverride ?? (await getCurrentUser());
   if (!user) throw new Error('Please sign in first to sync.');
 
   const { data, error } = await client
@@ -80,4 +85,39 @@ export async function pullStateFromCloud(): Promise<{ data: PlannerState; update
   if (error) throw error;
   if (!data?.payload) return null;
   return { data: data.payload as PlannerState, updatedAt: data.updated_at };
+}
+
+/**
+ * Subscribe to live changes on public.user_state for this user so edits
+ * made on phone reflect on PC (and vice versa) within seconds.
+ */
+export function subscribeToCloudState(
+  userId: string,
+  onRemoteUpdate: (remote: PlannerState, updatedAt: string) => void,
+): () => void {
+  const client = getSupabaseClient();
+  if (!client) return () => undefined;
+
+  const channel: RealtimeChannel = client
+    .channel(`user_state_${userId}`)
+    .on(
+      'postgres_changes',
+      {
+        event: '*',
+        schema: 'public',
+        table: 'user_state',
+        filter: `user_id=eq.${userId}`,
+      },
+      (payload) => {
+        const nextRow = payload.new as { payload?: PlannerState; updated_at?: string } | null;
+        if (nextRow?.payload && nextRow.updated_at) {
+          onRemoteUpdate(nextRow.payload, nextRow.updated_at);
+        }
+      },
+    )
+    .subscribe();
+
+  return () => {
+    void client.removeChannel(channel);
+  };
 }

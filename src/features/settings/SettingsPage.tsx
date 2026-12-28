@@ -34,18 +34,22 @@ export const SettingsPage: React.FC = () => {
   const addToast = usePlannerStore((s) => s.addToast);
   const lastSyncedAt = usePlannerStore((s) => s.lastSyncedAt);
   const setLastSyncedAt = usePlannerStore((s) => s.setLastSyncedAt);
+  const autoSyncEnabled = usePlannerStore((s) => s.autoSyncEnabled);
+  const setAutoSyncEnabled = usePlannerStore((s) => s.setAutoSyncEnabled);
+  const syncStatus = usePlannerStore((s) => s.syncStatus);
+  const cloudUserEmail = usePlannerStore((s) => s.cloudUserEmail);
+  const setCloudUserEmail = usePlannerStore((s) => s.setCloudUserEmail);
 
   const { canInstall, isInstalled, promptInstall } = usePWAInstall();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [cloudUserEmail, setCloudUserEmail] = useState<string | null>(null);
   const [syncBusy, setSyncBusy] = useState(false);
 
   useEffect(() => {
     if (!isSupabaseConfigured) return;
     void getCurrentUser().then((u) => setCloudUserEmail(u?.email ?? null));
-  }, []);
+  }, [setCloudUserEmail]);
 
   const handleExport = () => {
     downloadJson(`satyam-2027-backup-${TODAY_ISO()}.json`, data);
@@ -345,15 +349,31 @@ export const SettingsPage: React.FC = () => {
                   <LogOut className="w-3.5 h-3.5" /> Out
                 </button>
               </div>
-              <div className="flex gap-2">
+              <label className="flex items-center justify-between p-2.5 rounded-xl bg-white/40 dark:bg-white/[0.05] text-xs font-medium cursor-pointer">
+                <span>Auto-sync changes (Live PC ↔ Phone)</span>
+                <input
+                  type="checkbox"
+                  checked={autoSyncEnabled}
+                  onChange={(e) => setAutoSyncEnabled(e.target.checked)}
+                  className="accent-indigo-600"
+                />
+              </label>
+              <div className="flex items-center gap-2">
                 <GlassButton size="sm" variant="primary" disabled={syncBusy} onClick={() => void handlePush()}>
-                  Push to Cloud
+                  Push Now
                 </GlassButton>
                 <GlassButton size="sm" disabled={syncBusy} onClick={() => void handlePull()}>
-                  Pull from Cloud
+                  Pull Now
                 </GlassButton>
+                <Badge tone={syncStatus === 'synced' ? 'success' : syncStatus === 'error' ? 'danger' : 'info'}>
+                  {syncStatus}
+                </Badge>
               </div>
-              {lastSyncedAt && <div className="text-[11px] text-slate-500">Last synced: {lastSyncedAt}</div>}
+              {lastSyncedAt && (
+                <div className="text-[11px] text-slate-500">
+                  Last synced: {new Date(lastSyncedAt).toLocaleString('en-IN')}
+                </div>
+              )}
             </div>
           ) : (
             <div className="space-y-2">

@@ -10,6 +10,8 @@ import {
   X,
   WifiOff,
   Download,
+  Cloud,
+  RefreshCw,
 } from 'lucide-react';
 import clsx from 'clsx';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -31,6 +33,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   const theme = usePlannerStore((s) => s.data.settings.theme);
   const updateData = usePlannerStore((s) => s.updateData);
   const profileName = usePlannerStore((s) => s.data.profile.name);
+  const syncStatus = usePlannerStore((s) => s.syncStatus);
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [offline, setOffline] = useState(!navigator.onLine);
@@ -181,6 +184,39 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             </div>
 
             <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              <button
+                onClick={() => setActiveModule('settings')}
+                title="Open Cloud Sync & Backup settings"
+                className={clsx(
+                  'hidden sm:inline-flex items-center gap-1 px-2.5 h-8 rounded-full text-[11px] font-bold border transition',
+                  syncStatus === 'synced'
+                    ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
+                    : syncStatus === 'syncing'
+                    ? 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border-indigo-500/30'
+                    : syncStatus === 'error'
+                    ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/30'
+                    : syncStatus === 'offline'
+                    ? 'bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-500/30'
+                    : 'bg-white/40 dark:bg-white/[0.06] text-slate-600 dark:text-slate-300 border-slate-900/10 dark:border-white/10',
+                )}
+              >
+                {syncStatus === 'syncing' ? (
+                  <RefreshCw className="w-3 h-3 animate-spin" />
+                ) : (
+                  <Cloud className="w-3 h-3" />
+                )}
+                {syncStatus === 'synced'
+                  ? 'Synced'
+                  : syncStatus === 'syncing'
+                  ? 'Syncing…'
+                  : syncStatus === 'error'
+                  ? 'Sync Err'
+                  : syncStatus === 'offline'
+                  ? 'Offline'
+                  : syncStatus === 'idle'
+                  ? 'Sign in'
+                  : 'Local'}
+              </button>
               <span className="hidden lg:inline text-xs font-semibold text-slate-600 dark:text-slate-400 mr-1">
                 {profileName.split(' ')[0]} · {theme === 'system' ? 'Auto' : theme}
               </span>

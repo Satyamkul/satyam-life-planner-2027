@@ -28,3 +28,17 @@ create policy "Users can update own state"
   for update
   using (auth.uid() = user_id)
   with check (auth.uid() = user_id);
+
+-- Enable Realtime so phone <-> PC stay synced live when both are open
+do $$
+begin
+  if not exists (
+    select 1
+    from pg_publication_tables
+    where pubname = 'supabase_realtime'
+      and schemaname = 'public'
+      and tablename = 'user_state'
+  ) then
+    alter publication supabase_realtime add table public.user_state;
+  end if;
+end $$;
